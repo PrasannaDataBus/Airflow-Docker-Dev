@@ -1,13 +1,13 @@
 from airflow import DAG
 from airflow.operators.bash import BashOperator     # <--- for dbt CLI
 from datetime import datetime, timedelta
-import os
-import sys
 
 # ==============================================================================
 # DAG CONFIGURATION (DEV ENVIRONMENT)
 # ==============================================================================
-# Goal: Test dbt transformations manually.
+# Goal: Build the Ads Performance mart and the ROI / ROAS mart (Ads + CRM).
+# Scope: ONLY ads_performance and ads_roi_roas (+ their Silver parents).
+#        Other marts are built by their own DAGs.
 # Schedule: None (Manual Trigger Only)
 # ==============================================================================
 
@@ -39,31 +39,31 @@ with DAG(
         """
     )
 
-    # 2. Run Silver (Staging Views)
+    # 2. Run Silver (only the staging views these two marts depend on)
     # Note: In Dev, this uses the 14-day "Cost Saver" logic automatically
     dbt_silver = BashOperator(
         task_id='dbt_silver',
         bash_command="""
         cd /opt/airflow/dbt_project && \
-        dbt run --select tag:silver --profiles-dir /opt/airflow/secrets
+        dbt run --select "+ads_roi_roas,tag:silver" --profiles-dir /opt/airflow/secrets
         """
     )
 
-    # 3. Run Gold (Marts Tables)
+    # 3. Run Gold (ads_performance first, then ads_roi_roas - dbt orders them)
     dbt_gold = BashOperator(
         task_id='dbt_gold',
         bash_command="""
         cd /opt/airflow/dbt_project && \
-        dbt run --select tag:gold --profiles-dir /opt/airflow/secrets
+        dbt run --select ads_performance ads_roi_roas --profiles-dir /opt/airflow/secrets
         """
     )
 
-    # 4. Test Data Quality
+    # 4. Test Data Quality (both marts and everything upstream)
     dbt_test = BashOperator(
         task_id='dbt_test',
         bash_command="""
         cd /opt/airflow/dbt_project && \
-        dbt test --profiles-dir /opt/airflow/secrets
+        dbt test --select +ads_roi_roas --profiles-dir /opt/airflow/secrets
         """
     )
 
