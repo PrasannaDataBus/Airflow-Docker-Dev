@@ -2,13 +2,25 @@ from airflow import DAG
 from airflow.operators.bash import BashOperator     # <--- for dbt CLI
 from datetime import datetime, timedelta
 
+# Raw tables this DAG needs (see martech_datasets.py)
+from martech_datasets import (
+    GOOGLE_ADS_PERFORMANCE_RAW,
+    GOOGLE_ADS_CAMPAIGN_DIM,
+    META_ADS_PERFORMANCE_RAW,
+    META_ADS_CAMPAIGN_DIM,
+    CRM_CONVERSIONS_RAW,
+)
+
 # ==============================================================================
 # DAG CONFIGURATION (DEV ENVIRONMENT)
 # ==============================================================================
 # Goal: Build the Ads Performance mart and the ROI / ROAS mart (Ads + CRM).
 # Scope: ONLY ads_performance and ads_roi_roas (+ their Silver parents).
 #        Other marts are built by their own DAGs.
-# Schedule: None (Manual Trigger Only)
+# Schedule: Data-aware (Airflow Datasets). Runs automatically once ALL five
+#           raw tables below have been refreshed by their extract DAGs.
+#           The weekly event-dates load is NOT a trigger (it would hold this
+#           DAG until Monday); the Silver view always reads its latest data.
 # ==============================================================================
 
 default_args = {
@@ -24,7 +36,13 @@ with DAG(
     'ads_performance_dag',
     default_args=default_args,
     description='Orchestrates Ads Performance (Ads + CRM) dbt Silver and Gold transformations (Dev)',
-    schedule_interval=None, # <--- Manual Trigger Only for Dev
+    schedule=[
+        GOOGLE_ADS_PERFORMANCE_RAW,
+        GOOGLE_ADS_CAMPAIGN_DIM,
+        META_ADS_PERFORMANCE_RAW,
+        META_ADS_CAMPAIGN_DIM,
+        CRM_CONVERSIONS_RAW,
+    ],  # <--- Runs when all five are updated (can still be triggered manually)
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=['dbt', 'transformation', 'dev', 'roi', 'roas', 'performance'],

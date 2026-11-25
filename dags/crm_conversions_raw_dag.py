@@ -8,6 +8,9 @@ import sys
 # This matches your docker-compose volume mapping
 sys.path.append("/opt/airflow/repos/gcp_martech_dev/extract")
 
+# Airflow Dataset this DAG updates (see martech_datasets.py)
+from martech_datasets import CRM_CONVERSIONS_RAW
+
 # Import your existing extraction script
 from crm_conversions import main as crm_extraction_main
 
@@ -35,6 +38,7 @@ with DAG(
     run_crm_extraction = PythonOperator(
         task_id="extract_and_load_crm_conversions_raw_data",
         python_callable=crm_extraction_main,
+        outlets=[CRM_CONVERSIONS_RAW],  # <--- tells Airflow this table is updated on success
         dag=dag,
     )
 
