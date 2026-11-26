@@ -8,3 +8,5 @@
 /dags/__pycache__/
 /plugins/__pycache__/
 /db/
+# Airflow config tracked in Git (not a secret)
+!config/pools.json

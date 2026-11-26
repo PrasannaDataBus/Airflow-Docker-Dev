@@ -1,0 +1,7 @@
+{
+  "dbt_pool": {
+    "slots": 1,
+    "description": "Serialises dbt runs: all mart DAGs share /opt/airflow/dbt_project (target/, logs/), so only one dbt process may run at a time.",
+    "include_deferred": false
+  }
+}
