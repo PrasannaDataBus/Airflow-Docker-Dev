@@ -27,6 +27,7 @@ default_args = {
     'email_on_failure': True,
     'email_on_retry': False,
     'retries': 0,
+    'pool': 'dbt_pool',  # <--- one dbt process at a time (shared dbt project folder)
 }
 
 with DAG(
