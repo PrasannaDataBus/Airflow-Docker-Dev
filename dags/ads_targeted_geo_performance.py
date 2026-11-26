@@ -40,12 +40,12 @@ with DAG(
     )
 
     # 2. Run Silver (Staging Views for Geography ONLY)
-    # We select the Google Targeted Geo (with lookup join) and Meta Region scripts
+    # We select the Google Targeted Geo (with lookup join) and Meta Country conversions scripts
     dbt_silver = BashOperator(
         task_id='dbt_silver',
         bash_command="""
         cd /opt/airflow/dbt_project && \
-        dbt run --select stg_google_ads_user_location stg_meta_ads_geo --profiles-dir /opt/airflow/secrets
+        dbt run --select stg_google_ads_user_location stg_meta_ads_geo_conversions --profiles-dir /opt/airflow/secrets
         """
     )
 
