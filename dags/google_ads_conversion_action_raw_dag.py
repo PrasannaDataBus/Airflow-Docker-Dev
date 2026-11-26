@@ -8,6 +8,9 @@ import sys
 # This matches your docker-compose volume mapping
 sys.path.append("/opt/airflow/repos/gcp_martech_dev/extract")
 
+# Airflow Dataset this DAG updates (see martech_datasets.py)
+from martech_datasets import GOOGLE_ADS_CONVERSION_ACTION_RAW
+
 # Import your existing extraction script
 from google_ads_conversion_action import main as google_ads_main
 
@@ -35,6 +38,7 @@ with DAG(
     run_incremental_extraction = PythonOperator(
         task_id="extract_and_load_google_ads_conversion_action_raw_data",
         python_callable=google_ads_main,
+        outlets=[GOOGLE_ADS_CONVERSION_ACTION_RAW],  # <--- tells Airflow this table is updated on success
         dag=dag,
     )
 

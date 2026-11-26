@@ -1,14 +1,24 @@
 from airflow import DAG
 from airflow.operators.bash import BashOperator    # <--- for dbt CLI
 from datetime import datetime, timedelta
-import os
-import sys
+
+# Raw tables this DAG needs (see martech_datasets.py)
+from martech_datasets import (
+    GOOGLE_ADS_AGE_RANGE_RAW,
+    GOOGLE_ADS_GENDER_RAW,
+    GOOGLE_ADS_CAMPAIGN_DIM,
+    META_ADS_AGE_GENDER_RAW,
+    META_ADS_CAMPAIGN_DIM,
+)
 
 # ==============================================================================
 # DAG CONFIGURATION (DEV ENVIRONMENT)
 # ==============================================================================
 # Goal: Test dbt transformations for Age & Gender performance (Google & Meta).
-# Schedule: None (Manual Trigger Only)
+# Schedule: Data-aware (Airflow Datasets). Runs automatically once ALL
+#           5 raw tables below have been refreshed by their extract DAGs.
+#           Not triggers: the weekly event-dates load
+#           (they would hold this DAG); the Silver views read their latest data.
 # ==============================================================================
 
 default_args = {
@@ -24,7 +34,13 @@ with DAG(
     'ads_demographics_dag',
     default_args=default_args,
     description='Orchestrates Ads Demographics (Age/Gender) dbt Silver and Gold transformations',
-    schedule_interval=None,
+    schedule=[
+        GOOGLE_ADS_AGE_RANGE_RAW,
+        GOOGLE_ADS_GENDER_RAW,
+        GOOGLE_ADS_CAMPAIGN_DIM,
+        META_ADS_AGE_GENDER_RAW,
+        META_ADS_CAMPAIGN_DIM,
+    ],  # <--- Runs when all 5 are updated (can still be triggered manually)
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=['dbt', 'transformation', 'dev', 'demographics', 'age', 'gender'],

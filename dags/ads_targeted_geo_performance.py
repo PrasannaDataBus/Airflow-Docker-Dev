@@ -1,14 +1,23 @@
 from airflow import DAG
 from airflow.operators.bash import BashOperator    # <--- for dbt CLI
 from datetime import datetime, timedelta
-import os
-import sys
+
+# Raw tables this DAG needs (see martech_datasets.py)
+from martech_datasets import (
+    GOOGLE_ADS_USER_LOCATION_CONVERSIONS_RAW,
+    GOOGLE_ADS_CAMPAIGN_DIM,
+    META_ADS_COUNTRY_RAW,
+    META_ADS_CAMPAIGN_DIM,
+)
 
 # ==============================================================================
 # DAG CONFIGURATION (DEV ENVIRONMENT)
 # ==============================================================================
 # Goal: Test Geographic ROAS dbt transformations (Google & Meta).
-# Schedule: None (Manual Trigger Only)
+# Schedule: Data-aware (Airflow Datasets). Runs automatically once ALL
+#           4 raw tables below have been refreshed by their extract DAGs.
+#           Not triggers: google_ads_geo_dim (no loader DAG) and the weekly event-dates load
+#           (they would hold this DAG); the Silver views read their latest data.
 # ==============================================================================
 
 default_args = {
@@ -24,7 +33,12 @@ with DAG(
     'ads_targeted_geo_dag',
     default_args=default_args,
     description='Orchestrates Ads Geography ROAS dbt Silver and Gold transformations',
-    schedule_interval=None,
+    schedule=[
+        GOOGLE_ADS_USER_LOCATION_CONVERSIONS_RAW,
+        GOOGLE_ADS_CAMPAIGN_DIM,
+        META_ADS_COUNTRY_RAW,
+        META_ADS_CAMPAIGN_DIM,
+    ],  # <--- Runs when all 4 are updated (can still be triggered manually)
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=['dbt', 'transformation', 'dev', 'geo roas', 'geography roas', 'location roas'],
