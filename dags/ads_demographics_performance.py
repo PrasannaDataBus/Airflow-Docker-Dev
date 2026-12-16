@@ -10,6 +10,16 @@ from martech_datasets import (
     META_ADS_AGE_GENDER_RAW,
     META_ADS_CAMPAIGN_DIM,
 )
+from martech_freshness import freshness_gate, RETRY_ARGS   # V1.1.7
+
+# Single source of truth: triggers the DAG AND is checked by the freshness gate
+UPSTREAM = [
+    GOOGLE_ADS_AGE_RANGE_RAW,
+    GOOGLE_ADS_GENDER_RAW,
+    GOOGLE_ADS_CAMPAIGN_DIM,
+    META_ADS_AGE_GENDER_RAW,
+    META_ADS_CAMPAIGN_DIM,
+]
 
 # ==============================================================================
 # DAG CONFIGURATION (DEV ENVIRONMENT)
@@ -27,7 +37,7 @@ default_args = {
     'email': ['prasanna@euromedicom.com'],
     'email_on_failure': True,
     'email_on_retry': False,
-    'retries': 0,
+    **RETRY_ARGS,           # 3 retries, exponential backoff (see martech_freshness.py)
     'pool': 'dbt_pool',  # <--- one dbt process at a time (shared dbt project folder)
 }
 
@@ -35,17 +45,15 @@ with DAG(
     'ads_demographics_dag',
     default_args=default_args,
     description='Orchestrates Ads Demographics (Age/Gender) dbt Silver and Gold transformations',
-    schedule=[
-        GOOGLE_ADS_AGE_RANGE_RAW,
-        GOOGLE_ADS_GENDER_RAW,
-        GOOGLE_ADS_CAMPAIGN_DIM,
-        META_ADS_AGE_GENDER_RAW,
-        META_ADS_CAMPAIGN_DIM,
-    ],  # <--- Runs when all 5 are updated (can still be triggered manually)
+    schedule=UPSTREAM,  # <--- Runs when all 5 are updated (can still be triggered manually)
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=['dbt', 'transformation', 'dev', 'demographics', 'age', 'gender'],
 ) as dag:
+
+    # 0. Freshness gate (V1.1.7): wait until every upstream raw table was
+    #    loaded TODAY - Datasets alone only mean "since my last run".
+    wait_for_fresh_raw = freshness_gate(UPSTREAM)
 
     # 1. Check Connection
     dbt_debug = BashOperator(
@@ -87,4 +95,4 @@ with DAG(
     )
 
     # Execution Order
-    dbt_debug >> dbt_silver >> dbt_gold >> dbt_test
+    wait_for_fresh_raw >> dbt_debug >> dbt_silver >> dbt_gold >> dbt_test

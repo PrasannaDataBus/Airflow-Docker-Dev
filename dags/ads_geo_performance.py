@@ -1,6 +1,7 @@
 from airflow import DAG
 from airflow.operators.bash import BashOperator    # <--- for dbt CLI
 from datetime import datetime, timedelta
+from martech_freshness import RETRY_ARGS   # V1.1.7
 import os
 import sys
 
@@ -17,7 +18,7 @@ default_args = {
     'email': ['prasanna@euromedicom.com'],
     'email_on_failure': True,
     'email_on_retry': False,
-    'retries': 0,
+    **RETRY_ARGS,           # 3 retries, exponential backoff (see martech_freshness.py)
     'pool': 'dbt_pool',  # <--- one dbt process at a time (shared dbt project folder)
 }
 
