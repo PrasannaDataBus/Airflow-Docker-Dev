@@ -10,3 +10,5 @@
 /db/
 # Airflow config tracked in Git (not a secret)
 !config/pools.json
+# CI workflows tracked in Git (not secrets)
+!.github/workflows/*.yml

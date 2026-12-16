@@ -1,0 +1,108 @@
+# ------------------------------------------------------------------------------
+# CI - Airflow-Docker-Dev / Airflow-Docker-Prod
+#
+# Identical file in both repos: the environment is detected from the repo name.
+# Runs on GitHub's machines on every push / pull request to master.
+# It never touches your laptops, BigQuery, Google Ads or Meta (no secrets, EUR 0).
+#
+#   lint          -> ruff, real-bug rules only (syntax errors, undefined names)
+#   dag-tests     -> every DAG imports + platform policies (tests/test_dag_integrity.py)
+#   secrets-scan  -> gitleaks over the full Git history (the repos are public)
+# ------------------------------------------------------------------------------
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:          # "Run workflow" button in the Actions tab
+
+concurrency:                  # a new push cancels the previous, unfinished run
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: pip install ruff==0.8.4
+      - name: Ruff (syntax errors, undefined names)
+        run: ruff check dags tests --select E9,F63,F7,F82 --output-format github
+
+  dag-tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect environment from the repository name
+        run: |
+          if [[ "${GITHUB_REPOSITORY}" == *-Prod ]]; then
+            echo "MARTECH_ENV=prod" >> "$GITHUB_ENV"
+            echo "WAREHOUSE_REPO=PrasannaDataBus/GCP-MarTech-Analytics-Warehouse-Prod" >> "$GITHUB_ENV"
+            echo "WAREHOUSE_MOUNT=/opt/airflow/repos/gcp_martech_prod" >> "$GITHUB_ENV"
+          else
+            echo "MARTECH_ENV=dev" >> "$GITHUB_ENV"
+            echo "WAREHOUSE_REPO=PrasannaDataBus/GCP-MarTech-Analytics-Warehouse-Dev" >> "$GITHUB_ENV"
+            echo "WAREHOUSE_MOUNT=/opt/airflow/repos/gcp_martech_dev" >> "$GITHUB_ENV"
+          fi
+
+      # The extract DAGs import their code from the warehouse repo's extract/
+      # folder (mounted by docker-compose). Check it out the same way.
+      # If the warehouse repo becomes private: add a read-only token as the
+      # repository secret WAREHOUSE_READ_TOKEN - nothing else changes.
+      - name: Check out the matching warehouse repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WAREHOUSE_REPO }}
+          path: warehouse
+          token: ${{ secrets.WAREHOUSE_READ_TOKEN || github.token }}
+
+      - name: Recreate the container layout (no real secrets)
+        run: |
+          sudo mkdir -p /opt/airflow/repos /opt/airflow/secrets
+          sudo ln -s "$GITHUB_WORKSPACE/warehouse" "$WAREHOUSE_MOUNT"
+          printf '%s\n' \
+            'ENVIRONMENT_NAME=CI' \
+            'GCP_PROJECT_ID=ci-dummy-project' \
+            'RAW_DATASET_NAME=ci_dummy_raw' \
+            'GOOGLE_APPLICATION_CREDENTIALS=/dev/null' \
+            | sudo tee /opt/airflow/secrets/params.env > /dev/null
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"          # same as apache/airflow:2.9.3-python3.10
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install the pinned production requirements
+        run: pip install -r requirements.txt pytest==8.3.4
+
+      - name: DAG integrity and policy tests
+        env:
+          AIRFLOW_HOME: ${{ runner.temp }}/airflow
+          AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+          AIRFLOW__CORE__UNIT_TEST_MODE: "True"
+          AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/dags
+          PYTHONWARNINGS: ignore
+        run: python -m pytest tests -v -p no:cacheprovider
+
+  secrets-scan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0              # scan the whole history, not only the last commit
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
