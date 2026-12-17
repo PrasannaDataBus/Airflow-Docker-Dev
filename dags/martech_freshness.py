@@ -23,8 +23,9 @@ decides WHETHER the data is ready.
     while waiting.
   * Times out (and emails, via email_on_failure) if a load never arrives,
     instead of silently building Gold on stale data.
-  * Escape hatch for manual/backfill runs: trigger the DAG with config
-    {"skip_freshness": true}.
+  * Escape hatch for manual/backfill runs (V1.2.4): the "Skip freshness check"
+    checkbox in the Trigger DAG form (or run config {"skip_freshness": true}).
+    Scheduled / Dataset-triggered runs always use the default (False).
 """
 
 from datetime import timedelta
@@ -32,6 +33,7 @@ import logging
 
 import pendulum
 from airflow.models.dataset import DatasetEvent, DatasetModel
+from airflow.models.param import Param
 from airflow.sensors.python import PythonSensor
 from airflow.utils.session import create_session
 from sqlalchemy import func
@@ -61,6 +63,19 @@ def _to_utc(ts):
     return pendulum.instance(ts, tz="UTC")  # naive values are stored as UTC
 
 
+# V1.2.4: shown as a checkbox in the "Trigger DAG" form of every gated mart.
+# Scheduled and Dataset-triggered runs always get the default (False).
+FRESHNESS_PARAMS = {
+    "skip_freshness": Param(
+        False,
+        type="boolean",
+        title="Skip freshness check",
+        description="Manual reruns / backfills only: run dbt even if today's raw "
+                    "loads have not all landed. Leave unticked otherwise.",
+    ),
+}
+
+
 def _stale_datasets(uris, since):
     """Return the URIs whose latest dataset event is older than `since` (or missing)."""
     with create_session() as session:
@@ -82,8 +97,9 @@ def _stale_datasets(uris, since):
 
 
 def _all_fresh(uris, **context):
+    params = context.get("params") or {}
     conf = context["dag_run"].conf or {}
-    if conf.get("skip_freshness"):
+    if params.get("skip_freshness") or conf.get("skip_freshness"):
         log.warning("skip_freshness=true in run config - freshness check bypassed.")
         return True
 

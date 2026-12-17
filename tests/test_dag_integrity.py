@@ -11,6 +11,7 @@ What this protects:
      - every dbt task runs in dbt_pool (one dbt process at a time),
      - every Dataset-triggered mart starts with the freshness gate (V1.1.7),
        and the gate checks exactly the Datasets that trigger the DAG,
+       and offers the 'skip_freshness' checkbox defaulting to False (V1.2.4),
      - mart tasks retry with exponential backoff,
      - every Dataset a mart waits for is produced by some extract DAG
        (catches a missing `outlets=` or a typo in martech_datasets.py).
@@ -133,6 +134,8 @@ def test_dataset_marts_start_with_freshness_gate(dagbag):
             problems.append(f"{d.dag_id}: gate checks different Datasets than the schedule")
         if gate.mode != "reschedule" or gate.pool != "default_pool":
             problems.append(f"{d.dag_id}: gate must be mode=reschedule in default_pool")
+        if "skip_freshness" not in d.params or d.params["skip_freshness"] is not False:
+            problems.append(f"{d.dag_id}: needs param skip_freshness defaulting to False (V1.2.4)")
     assert not problems, "Freshness gate problems:\n" + "\n".join(problems)
 
 

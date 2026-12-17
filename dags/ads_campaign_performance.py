@@ -9,7 +9,7 @@ from martech_datasets import (
     META_ADS_PERFORMANCE_RAW,
     META_ADS_CAMPAIGN_DIM,
 )
-from martech_freshness import freshness_gate, RETRY_ARGS   # V1.1.7
+from martech_freshness import freshness_gate, RETRY_ARGS, FRESHNESS_PARAMS   # V1.1.7, V1.2.4
 
 # Single source of truth: triggers the DAG AND is checked by the freshness gate
 UPSTREAM = [
@@ -44,6 +44,7 @@ with DAG(
     default_args=default_args,
     description='Orchestrates Ads Spend (Cost) dbt Silver and Gold transformations',
     schedule=UPSTREAM,  # <--- Runs when all 4 are updated (can still be triggered manually)
+    params=FRESHNESS_PARAMS,  # V1.2.4: 'Skip freshness check' checkbox in Trigger DAG
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=['dbt', 'transformation', 'dev', 'spend', 'cost', 'pmax'],
