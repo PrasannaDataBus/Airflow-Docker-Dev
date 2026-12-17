@@ -12,3 +12,5 @@
 !config/pools.json
 # CI workflows tracked in Git (not secrets)
 !.github/workflows/*.yml
+# Compose file tracked in Git: identical in Dev and Prod, no secrets (V1.2.5)
+!docker-compose.yaml

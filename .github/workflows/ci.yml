@@ -7,6 +7,8 @@
 #
 #   lint          -> ruff, real-bug rules only (syntax errors, undefined names)
 #   dag-tests     -> every DAG imports + platform policies (tests/test_dag_integrity.py)
+#   compose       -> docker-compose.yaml renders with .env.example, and every
+#                    ${VARIABLE} it uses is documented in .env.example (V1.2.5)
 #   secrets-scan  -> gitleaks over the full Git history (the repos are public)
 # ------------------------------------------------------------------------------
 name: CI
@@ -95,6 +97,29 @@ jobs:
           AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/dags
           PYTHONWARNINGS: ignore
         run: python -m pytest tests -v -p no:cacheprovider
+
+  compose:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Every variable used by docker-compose.yaml is documented in .env.example
+        run: |
+          missing=0
+          for v in $(grep -oE '\$\{[A-Z_][A-Z0-9_]*' docker-compose.yaml | cut -c3- | sort -u); do
+            case "$v" in AIRFLOW_GID) continue ;; esac      # has a default in the file
+            if ! grep -qE "^${v}=" .env.example; then
+              echo "::error file=docker-compose.yaml::\${$v} is used but not documented in .env.example"
+              missing=1
+            fi
+          done
+          exit $missing
+      - name: docker compose config (validates syntax, anchors and required variables)
+        run: |
+          cp .env.example .env
+          mkdir -p secrets && touch secrets/params.env
+          docker compose config --quiet
+          echo "docker-compose.yaml renders correctly with .env.example"
 
   secrets-scan:
     runs-on: ubuntu-22.04

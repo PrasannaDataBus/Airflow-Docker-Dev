@@ -1,0 +1,117 @@
+# ==============================================================================
+# Airflow - MarTech Analytics Platform (identical file in Dev and Prod)
+#
+# Structure lives here; everything that differs per environment, and every
+# secret, lives in .env (never committed). See .env.example for the full list.
+#
+#   MARTECH_ENV       dev | prod   -> container names, warehouse mount name
+#   AIRFLOW_WEB_PORT  8081 (dev) | 8080 (prod)
+#   WAREHOUSE_PATH    local path of the matching warehouse repo
+#
+# Validate after any change:   docker compose config --quiet
+# ==============================================================================
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  env_file:
+    - .env
+    - ./secrets/params.env
+  environment:
+    # Platform invariants: identical in every environment (single source of truth)
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+    # Per-environment tuning (parallelism, webserver workers, SMTP, timezone)
+    # comes from .env via env_file above - do not repeat it here.
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./plugins:/opt/airflow/plugins
+    - ./secrets:/opt/airflow/secrets:ro
+    - ./db:/opt/airflow/db
+    - "${WAREHOUSE_PATH:?set WAREHOUSE_PATH in .env}:/opt/airflow/repos/gcp_martech_${MARTECH_ENV:?set MARTECH_ENV (dev|prod) in .env}"
+    - "${WAREHOUSE_PATH}/transform:/opt/airflow/dbt_project"
+  user: "${AIRFLOW_UID:-50000}:${AIRFLOW_GID:-0}"
+  restart: always
+
+services:
+  # ======================================
+  # POSTGRES (Metadata DB)
+  # ======================================
+  postgres:
+    image: postgres:14
+    container_name: airflow-postgres-${MARTECH_ENV}
+    env_file:
+      - .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+
+  # ======================================
+  # AIRFLOW INIT (Migration & User Create)
+  # ======================================
+  airflow-init:
+    <<: *airflow-common
+    container_name: airflow-init-${MARTECH_ENV}
+    restart: on-failure
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        echo "Running Airflow DB migration..."
+        airflow db migrate
+
+        echo "Creating default connections..."
+        airflow connections create-default-connections || true
+
+        echo "Creating admin user (if not exists)..."
+        airflow users create \
+          --username ${POSTGRES_USER} \
+          --firstname Prasanna \
+          --lastname ${MARTECH_ENV}_Admin \
+          --role Admin \
+          --email prasanna@euromedicom.com \
+          --password ${POSTGRES_PASSWORD} || true
+
+        echo "Initialization complete."
+        exit 0
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ======================================
+  # AIRFLOW WEBSERVER
+  # ======================================
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: airflow-webserver-${MARTECH_ENV}
+    command: ["airflow", "webserver"]
+    ports:
+      - "${AIRFLOW_WEB_PORT:?set AIRFLOW_WEB_PORT in .env}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ======================================
+  # AIRFLOW SCHEDULER
+  # ======================================
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: airflow-scheduler-${MARTECH_ENV}
+    command: ["airflow", "scheduler"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
